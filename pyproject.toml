@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "onlinelatex-sync"
 version = "1.0.0"
 license = {text = "MIT"}
-description = "Edit and synchronise OnlineLaTeX/Overleaf projects from the command line"
+description = "Agent skill and CLI for editing/synchronising OnlineLaTeX/Overleaf projects with authorization gates"
 requires-python = ">=3.9"
 dependencies = [
     "requests>=2.28",

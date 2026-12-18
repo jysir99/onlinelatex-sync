@@ -1,11 +1,11 @@
 ---
 name: onlinelatex-sync
-description: 修改/同步 OnlineLaTeX（https://www.onlinelatex.com，Overleaf 系）论文项目：查看某行、替换行/行范围、插入/删除行、整文件写入、本地镜像 pull/push/sync、查看历史版本与恢复、检测登录与他人协作状态、编译 PDF。用户给出 onlinelatex 项目链接并说“改第几行/替换某段/同步文件/看看有没有人在改/看历史版本”时使用。
+description: 面向 agent 的 OnlineLaTeX（https://www.onlinelatex.com，Overleaf 系）论文项目修改/同步 skill（随附 olsync.py CLI）：查看某行、替换行/行范围、插入/删除行、整文件写入、本地镜像 pull/push/sync、查看历史版本与恢复、检测登录与他人协作状态、编译 PDF。用户给出 onlinelatex 项目链接并说“改第几行/替换某段/同步文件/看看有没有人在改/看历史版本”时使用；内置授权红线，用户明确确认「推」之前不得写线上。
 ---
 
 # OnlineLaTeX 论文修改 / 同步
 
-这个目录本身就是一个可直接运行的工具，不需要安装到全局。所有命令都在本目录下执行（把路径换成你自己的 checkout 位置）：
+本 skill 的入口是这份 `SKILL.md`，目录里同时带一个可直接运行的 CLI 工具，不需要安装到全局。所有命令都在本目录下执行（把路径换成你自己的 checkout 位置）：
 
 ```powershell
 cd <onlinelatex-sync 目录>
