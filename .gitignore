@@ -1,0 +1,9 @@
+config.json
+projects/
+.state/
+.locks/
+_build/
+.ruff_cache/
+__pycache__/
+*.pyc
+.venv/

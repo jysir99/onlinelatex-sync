@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onlinelatex-sync"
+version = "1.0.0"
+description = "Edit and synchronise OnlineLaTeX/Overleaf projects from the command line"
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.28",
+    "websocket-client>=1.6",
+]
+
+[project.scripts]
+olsync = "onlinelatex_sync.cli:main"
+
+[tool.setuptools]
+packages = ["onlinelatex_sync"]

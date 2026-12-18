@@ -1,0 +1,14 @@
+{
+  "base_url": "https://www.onlinelatex.com",
+  "project": "https://www.onlinelatex.com/project/REPLACE_WITH_PROJECT_ID",
+  "cookies": {
+    "onlatex.sid": "REPLACE_WITH_THE_onlatex.sid_COOKIE_VALUE",
+    "route": "OPTIONAL_ROUTE_COOKIE"
+  },
+  "mirror_dir": "projects/my-project",
+  "state_dir": ".state",
+  "lock_dir": ".locks",
+  "block_on_collaborators": true,
+  "block_on_other_clients": false,
+  "request_timeout": 30
+}
