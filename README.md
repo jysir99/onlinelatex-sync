@@ -13,15 +13,39 @@
 
 ## 安装与使用
 
-### 方式一：作为 agent skill 安装（推荐）
+### 方案一：直接把提示词发给 Agent（推荐）
 
-1. 克隆仓库到本地或你的 agent skills 目录：
+把下面任意一段复制给 agent 即可（把尖括号里的内容换成你的实际值），agent 会自己完成安装和阅读 `SKILL.md`。
+
+**首次接入**
+
+```text
+请把 https://github.com/jysir99/onlinelatex-sync 装到你的 skills 目录，按其中的 SKILL.md 操作我的项目：
+项目：<项目链接>
+Cookie：<onlatex.sid=...; route=...>
+先只做 status 和 pull，把状态告诉我；我说「推」之前不要改线上。
+```
+
+**日常修改**
+
+```text
+按 SKILL.md 修改项目 <项目链接> 的 <main.tex>：<具体需求>。
+先改本地给我看 diff，我说「推 <文件名>」再推。
+```
+
+**只读查看**
+
+```text
+按 SKILL.md 只读检查项目 <项目链接>，告诉我文件结构、最近历史和批注。
+```
+
+### 方案二：手动安装 skill
+
+1. 克隆仓库并放进 agent 的 skills 目录（放进去后 agent 会自动发现；也可放在任意位置，直接把 `SKILL.md` 路径告诉 agent）：
 
 ```bash
 git clone https://github.com/jysir99/onlinelatex-sync.git
 ```
-
-常见 skills 目录（放进去后 agent 会自动发现；也可以放在任意位置，直接把 `SKILL.md` 路径告诉 agent）：
 
 | Agent | 技能目录 |
 |---|---|
@@ -29,7 +53,7 @@ git clone https://github.com/jysir99/onlinelatex-sync.git
 | ZCode | `~/.zcode/skills/onlinelatex-sync` |
 | Codex | `~/.codex/skills/onlinelatex-sync` |
 
-也可以用软链接把仓库挂进 skills 目录：
+也可以直接用软链接：
 
 ```powershell
 # Windows / PowerShell 示例
@@ -49,51 +73,7 @@ pip install requests websocket-client
 pip install -e /path/to/onlinelatex-sync
 ```
 
-3. 让 agent 读取 `SKILL.md` 后开始使用；下方有可直接复制的提示词。
-
-### 方式二：作为命令行工具使用
-
-见下方「CLI 快速开始」。
-
-## 直接发给 Agent 的提示词
-
-把下面任意一段复制给 agent 即可（把尖括号里的内容换成你的实际值）。
-
-### 1）让 agent 安装这个 skill
-
-```text
-请帮我安装 onlinelatex-sync skill：
-1. 把 https://github.com/jysir99/onlinelatex-sync.git clone 到你的 skills 目录（例如 ~/.claude/skills/onlinelatex-sync；ZCode 为 ~/.zcode/skills/onlinelatex-sync）。
-2. 安装 Python 依赖：pip install requests websocket-client。
-3. 完整阅读该目录下的 SKILL.md，确认你能看到其中的「授权红线」。
-完成后告诉我安装路径；在此之前不要连接或修改任何线上项目。
-```
-
-### 2）首次接入一个项目
-
-```text
-请按 <onlinelatex-sync 路径>/SKILL.md 的流程操作。
-我的 OnlineLaTeX 项目链接：https://www.onlinelatex.com/project/<PROJECT_ID>
-请在这个项目目录下创建独立的 .onlinelatex/config.json（不要修改工具目录下的 config.json），
-Cookie 是：<onlatex.sid=...; route=...>
-先只执行 status 和 pull，把项目结构、当前状态和在线协作者告诉我；未经我明确说「推」，不要执行任何写线上命令。
-```
-
-### 3）日常修改论文（最常用）
-
-```text
-请按 <onlinelatex-sync 路径>/SKILL.md 操作，项目配置用 <项目内 .onlinelatex/config.json 的路径>。
-这次请在本地修改 <main.tex>：<具体需求>。
-先只改本地（可 dry-run 或 diff），跑完项目自己的构建/验收后把 diff 给我看，不要推送。
-等我说「推 <文件名>」后，只推我点名的文件；推完执行 compile，并列出「改了哪些 / 没动哪些」。
-```
-
-### 4）只读查看/审阅
-
-```text
-请按 <onlinelatex-sync 路径>/SKILL.md 只读检查 OnlineLaTeX 项目：<项目链接>（配置：<config.json 路径>）。
-列出文件结构、最近历史版本和当前批注，总结项目状态。不要执行任何写操作，也不要推送任何文件。
-```
+装好后让 agent 读取该目录下的 `SKILL.md` 即可；只用 CLI 见下方「CLI 快速开始」。
 
 ## 功能
 
