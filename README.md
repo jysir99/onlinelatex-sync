@@ -20,7 +20,7 @@
 **首次接入**
 
 ```text
-请把 https://github.com/jysir99/onlinelatex-sync 装到你的 skills 目录，按其中的 SKILL.md 操作我的项目：
+请把 https://github.com/jysir99/onlinelatex-sync 装到你的 skills 目录，用 onlinelatex-sync skill 操作我的项目：
 项目：<项目链接>
 Cookie：<onlatex.sid=...; route=...>
 先只做 status 和 pull，把状态告诉我；我说「推」之前不要改线上。
@@ -29,14 +29,14 @@ Cookie：<onlatex.sid=...; route=...>
 **日常修改**
 
 ```text
-按 SKILL.md 修改项目 <项目链接> 的 <main.tex>：<具体需求>。
+用 onlinelatex-sync skill 修改项目 <项目链接> 的 <main.tex>：<具体需求>。
 先改本地给我看 diff，我说「推 <文件名>」再推。
 ```
 
 **只读查看**
 
 ```text
-按 SKILL.md 只读检查项目 <项目链接>，告诉我文件结构、最近历史和批注。
+用 onlinelatex-sync skill 只读检查项目 <项目链接>，告诉我文件结构、最近历史和批注。
 ```
 
 ### 方案二：手动安装 skill
