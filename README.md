@@ -5,6 +5,8 @@
 “看某行、改某行、替换一段、整文件写入”接口；所有修改都通过站点自身的实时 OT 协议提交，
 因此和网页编辑器、其他协作者保持同一份文档版本。
 
+<img src="assets/demo.gif" alt="onlinelatex-sync 工作流演示：dry-run 预览 → 等用户确认「推」→ 只推点名文件 → compile 验证" width="880" />
+
 ## 功能
 
 - **行级编辑**：`line` / `read` / `replace-line` / `replace-lines` / `insert-line` /
