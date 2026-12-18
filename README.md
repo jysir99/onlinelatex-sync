@@ -5,7 +5,9 @@
 “看某行、改某行、替换一段、整文件写入”接口；所有修改都通过站点自身的实时 OT 协议提交，
 因此和网页编辑器、其他协作者保持同一份文档版本。
 
-<img src="assets/demo.gif" alt="onlinelatex-sync 工作流演示：dry-run 预览 → 等用户确认「推」→ 只推点名文件 → compile 验证" width="880" />
+<img src="assets/demo.gif" alt="用户与 agent 交互演示：用户提出修改需求 → agent dry-run 并等待确认 → 用户回复「推 main.tex」→ agent 推送并 compile，右侧为 OnlineLaTeX 编辑器画面" width="880" />
+
+<sub>用户与 agent 的交互：agent 只有听到用户明确说「推 main.tex」才写线上；右侧是真实的 OnlineLaTeX 编辑器画面。</sub>
 
 ## 功能
 
