@@ -68,7 +68,7 @@ python olsync.py compile
 ```json
 {
   "base_url": "https://www.onlinelatex.com",
-  "project": "6b08dcf4884fa732760a53d7",
+  "project": "https://www.onlinelatex.com/project/REPLACE_WITH_PROJECT_ID",
   "cookies": {
     "onlatex.sid": "s%3A...",
     "route": "..."
