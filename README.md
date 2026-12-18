@@ -346,3 +346,7 @@ python -m unittest discover -s tests -v
 实时协议细节参考了 Overleaf/ShareLaTeX 的公开实现，以及社区逆向文档
 [claudeleaf protocol.md](https://github.com/lonetis/claudeleaf/blob/main/docs/protocol.md)。
 本工具只使用用户自己的登录 Cookie 访问用户有权访问的项目。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 jysir99
