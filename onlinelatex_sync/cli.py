@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import sys
 import time
 from datetime import datetime
@@ -38,6 +39,7 @@ from .model import Entity, normalise_path, path_name, path_parent
 from .ops import (
     RangeError,
     append_text,
+    decode_overleaf_text,
     delete_lines,
     has_non_bmp,
     insert_lines,
@@ -45,6 +47,7 @@ from .ops import (
     replace_lines,
     replace_op,
     replace_text,
+    resolve_comment_anchor,
     sha256_text,
     split_lines,
     unified_diff,
@@ -1189,10 +1192,84 @@ def _offset_to_line(text: str, offset: int) -> int:
     return text.count("\n", 0, min(offset, len(text))) + 1
 
 
+def _new_thread_id() -> str:
+    """Generate a 24-hex thread id (Mongo ObjectId style)."""
+    return f"{int(time.time()):08x}" + secrets.token_hex(8)
+
+
+def _doc_comment_anchors(
+    path: str, doc_id: str, text: str, ranges: Any
+) -> list[dict[str, Any]]:
+    """Extract comment range anchors from a joined document's ranges."""
+    anchors: list[dict[str, Any]] = []
+    if not isinstance(ranges, dict):
+        return anchors
+    for item in ranges.get("comments") or []:
+        if not isinstance(item, dict):
+            continue
+        op = item.get("op") if isinstance(item.get("op"), dict) else {}
+        tid = str(op.get("t") or item.get("t") or "")
+        if not tid:
+            continue
+        pos = op.get("p") if isinstance(op.get("p"), int) else item.get("p")
+        quote_raw = op.get("c") if isinstance(op.get("c"), str) else ""
+        anchors.append(
+            {
+                "thread_id": tid,
+                "doc_id": doc_id,
+                "path": path,
+                "line": _offset_to_line(text, pos) if isinstance(pos, int) else None,
+                "offset": pos,
+                "quote": decode_overleaf_text(quote_raw),
+            }
+        )
+    return anchors
+
+
+def _locate_thread_anchor(
+    ctx: Context, thread_id: str, *, path: str | None = None
+) -> dict[str, Any] | None:
+    """Find the document anchoring a comment thread.
+
+    Returns an anchor dict with ``anchored: True``; orphaned threads fall back
+    to the root document with ``anchored: False`` (state routes still accept
+    any doc id).  Returns ``None`` if no document can be addressed.
+    """
+    with RealtimeClient(ctx.config, ctx.http).connect() as rt:
+        tree = rt.require_tree()
+        if path is not None:
+            docs = [(path, tree.require_doc(path))]
+        else:
+            docs = [
+                (rel, entity)
+                for rel, entity in sorted(tree.entities.items())
+                if entity.kind == "doc"
+            ]
+        for rel, entity in docs:
+            snap = rt.read_doc(entity.id)
+            for anchor in _doc_comment_anchors(rel, entity.id, snap.text, snap.ranges):
+                if anchor["thread_id"] == thread_id:
+                    return {**anchor, "anchored": True}
+        if path is not None or not docs:
+            return None
+        root_id = str(rt.project.get("rootDoc_id") or "")
+        chosen = next(((rel, entity) for rel, entity in docs if entity.id == root_id), docs[0])
+        return {
+            "thread_id": thread_id,
+            "doc_id": chosen[1].id,
+            "path": chosen[0],
+            "line": None,
+            "offset": None,
+            "quote": None,
+            "anchored": False,
+        }
+
+
 def cmd_comments(ctx: Context) -> int:
     ctx.http.get_project_page()
     raw_threads = ctx.http.get_threads()
 
+    path_filter = normalise_path(ctx.args.path) if ctx.args.path else None
     anchors: dict[str, list[dict[str, Any]]] = {}
     track_changes: list[dict[str, Any]] = []
     if not getattr(ctx.args, "no_anchors", False):
@@ -1201,22 +1278,20 @@ def cmd_comments(ctx: Context) -> int:
             for path, entity in sorted(tree.entities.items()):
                 if entity.kind != "doc":
                     continue
-                if ctx.args.path and path != ctx.args.path:
+                if path_filter and path != path_filter:
                     continue
                 snap = rt.read_doc(entity.id)
+                for anchor in _doc_comment_anchors(path, entity.id, snap.text, snap.ranges):
+                    anchors.setdefault(anchor["thread_id"], []).append(
+                        {
+                            "path": anchor["path"],
+                            "doc_id": anchor["doc_id"],
+                            "line": anchor["line"],
+                            "offset": anchor["offset"],
+                            "quote": anchor["quote"],
+                        }
+                    )
                 ranges = snap.ranges if isinstance(snap.ranges, dict) else {}
-                for item in ranges.get("comments") or []:
-                    if not isinstance(item, dict):
-                        continue
-                    op = item.get("op") if isinstance(item.get("op"), dict) else {}
-                    tid = str(op.get("t") or item.get("t") or "")
-                    pos = op.get("p") if isinstance(op.get("p"), int) else item.get("p")
-                    quote = op.get("c") if isinstance(op.get("c"), str) else ""
-                    line_no = _offset_to_line(snap.text, pos) if isinstance(pos, int) else None
-                    if tid:
-                        anchors.setdefault(tid, []).append(
-                            {"path": path, "line": line_no, "offset": pos, "quote": quote}
-                        )
                 for ch in ranges.get("changes") or []:
                     if not isinstance(ch, dict):
                         continue
@@ -1289,6 +1364,283 @@ def cmd_comments(ctx: Context) -> int:
                 print(f"    - [{m['author']}] {m['content']}")
         if track_changes:
             print(f"Track changes: {len(track_changes)}")
+    return 0
+
+
+def _discard_thread(ctx: Context, doc_id: str, thread_id: str) -> None:
+    """Best-effort removal of a thread whose anchor could not be written."""
+    try:
+        ctx.http.delete_thread(doc_id, thread_id)
+    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the real error
+        ctx.warn(f"could not remove unanchored thread {thread_id}: {exc}")
+
+
+def cmd_comment_add(ctx: Context) -> int:
+    path = normalise_path(ctx.args.path)
+    content = resolve_text(ctx.args, ctx.args.text, name="comment")
+    if not content.strip():
+        raise SyncError("comment text must not be empty")
+    if has_non_bmp(content):
+        ctx.warn("the comment contains non-BMP characters (emoji); the server may mangle them")
+
+    with ctx.engine.lock(path):
+        rt = RealtimeClient(ctx.config, ctx.http).connect()
+        try:
+            tree = rt.require_tree()
+            entity = tree.require_doc(path)
+            presence = check_presence(ctx, rt, entity)
+            if presence["same_user_clients"]:
+                ctx.warn(
+                    f"{entity.path} is also open in another client of this account; "
+                    "the comment may interleave with other edits (use --strict-presence to block)"
+                )
+            if presence["other_users"] and ctx.args.allow_collaborators:
+                ctx.warn(
+                    f"{entity.path} is open in another account; proceeding because "
+                    "--allow-collaborators was given"
+                )
+            mirror_before = ctx.engine.mirror.exists(path)
+            thread_id = _new_thread_id()
+            message_posted = False
+            last_conflict: ConflictError | None = None
+            for attempt in range(2):
+                snapshot = rt.join_doc(entity.id)
+                check_local_guard(ctx, path, snapshot.text)
+                if ctx.args.expect_version is not None and snapshot.version != ctx.args.expect_version:
+                    raise ConflictError(
+                        f"{path} is at version {snapshot.version}, expected {ctx.args.expect_version}"
+                    )
+                if ctx.args.expect_sha is not None and sha256_text(snapshot.text) != ctx.args.expect_sha:
+                    raise ConflictError(
+                        f"{path} content hash does not match --expect-sha "
+                        f"(remote sha256 {sha256_text(snapshot.text)})"
+                    )
+                anchor = resolve_comment_anchor(
+                    snapshot.text,
+                    ctx.args.line,
+                    quote=ctx.args.quote,
+                    occurrence=ctx.args.occurrence,
+                )
+                if ctx.args.dry_run:
+                    ctx.emit(
+                        {
+                            "path": path,
+                            "line": anchor.line,
+                            "offset": anchor.offset,
+                            "quote": anchor.quote,
+                            "message": content,
+                            "thread_id": thread_id,
+                            "version": snapshot.version,
+                            "dry_run": True,
+                            "presence": presence,
+                        },
+                        f"would add a comment on {path}:{anchor.line} (v{snapshot.version}): "
+                        f"{anchor.quote!r} -> {content!r}",
+                    )
+                    return 0
+                rt.poll(0.0)
+                current = rt._joined.get(entity.id)  # noqa: SLF001 - same package
+                if current is not None and current.version != snapshot.version:
+                    last_conflict = ConflictError(
+                        f"{path} changed while preparing the comment "
+                        f"({snapshot.version} -> {current.version}); retrying"
+                    )
+                    if attempt == 0:
+                        continue
+                    raise last_conflict
+                if not message_posted:
+                    ctx.http.post_thread_message(thread_id, content)
+                    message_posted = True
+                try:
+                    rt.apply_op(
+                        entity.id,
+                        [{"p": anchor.offset, "c": anchor.quote, "t": thread_id}],
+                        snapshot.version,
+                    )
+                except ConflictError as exc:
+                    last_conflict = exc
+                    if attempt == 0:
+                        continue
+                    _discard_thread(ctx, entity.id, thread_id)
+                    raise
+                except Exception:
+                    _discard_thread(ctx, entity.id, thread_id)
+                    raise
+                refreshed = rt.refresh_after_write(entity.id, snapshot.version)
+                record_after_edit(
+                    ctx,
+                    entity,
+                    refreshed.text,
+                    refreshed.version,
+                    mirror_before_existed=mirror_before,
+                )
+                anchored = any(
+                    item["thread_id"] == thread_id
+                    for item in _doc_comment_anchors(
+                        path, entity.id, refreshed.text, refreshed.ranges
+                    )
+                )
+                result = {
+                    "thread_id": thread_id,
+                    "path": path,
+                    "line": anchor.line,
+                    "offset": anchor.offset,
+                    "quote": anchor.quote,
+                    "message": content,
+                    "anchored": anchored,
+                    "version_before": snapshot.version,
+                    "version_after": refreshed.version,
+                    "version_token_stale": refreshed.version == snapshot.version,
+                    "presence": presence,
+                }
+                text = (
+                    f"added comment thread {thread_id} on {path}:{anchor.line}\n"
+                    f"  quote: {anchor.quote}\n"
+                    f"  comment: {content}\n"
+                    f"  version: {snapshot.version} -> {refreshed.version}"
+                )
+                if not anchored:
+                    text += (
+                        "\n  warning: anchor not visible after refresh; "
+                        "run 'olsync comments' to verify"
+                    )
+                ctx.emit(result, text)
+                return 0
+            if last_conflict:
+                raise last_conflict
+            raise ProtocolError("comment creation failed without a result")
+        finally:
+            rt.close()
+
+
+def cmd_comment_reply(ctx: Context) -> int:
+    thread_id = str(ctx.args.thread_id).strip()
+    content = resolve_text(ctx.args, ctx.args.text, name="reply")
+    if not content.strip():
+        raise SyncError("reply text must not be empty")
+    if has_non_bmp(content):
+        ctx.warn("the reply contains non-BMP characters (emoji); the server may mangle them")
+    ctx.http.get_project_page()
+    threads = ctx.http.get_threads()
+    if thread_id not in threads:
+        raise NotFoundError(f"comment thread {thread_id} not found in this project")
+    if ctx.args.dry_run:
+        ctx.emit(
+            {"thread_id": thread_id, "message": content, "dry_run": True},
+            f"would reply to thread {thread_id}: {content!r}",
+        )
+        return 0
+    ctx.http.post_thread_message(thread_id, content)
+    entry = ctx.http.get_threads().get(thread_id)
+    messages = entry.get("messages") if isinstance(entry, dict) else None
+    ctx.emit(
+        {
+            "thread_id": thread_id,
+            "message": content,
+            "message_count": len(messages) if isinstance(messages, list) else None,
+        },
+        f"replied to thread {thread_id} ({len(content)} chars)",
+    )
+    return 0
+
+
+def _thread_state_command(ctx: Context, *, resolved: bool) -> int:
+    thread_id = str(ctx.args.thread_id).strip()
+    ctx.http.get_project_page()
+    threads = ctx.http.get_threads()
+    entry = threads.get(thread_id)
+    if not isinstance(entry, dict):
+        raise NotFoundError(f"comment thread {thread_id} not found in this project")
+    current = bool(entry.get("resolved"))
+    if current == resolved:
+        state = "resolved" if resolved else "open"
+        ctx.emit(
+            {"thread_id": thread_id, "resolved": current, "changed": False},
+            f"thread {thread_id} is already {state}; nothing to do",
+        )
+        return 0
+    path = normalise_path(ctx.args.path) if getattr(ctx.args, "path", None) else None
+    anchor = _locate_thread_anchor(ctx, thread_id, path=path)
+    if anchor is None:
+        if path:
+            raise NotFoundError(f"thread {thread_id} is not anchored in {path}")
+        raise NotFoundError(f"thread {thread_id} has no document to act on")
+    action = "resolve" if resolved else "reopen"
+    if ctx.args.dry_run:
+        ctx.emit(
+            {
+                "thread_id": thread_id,
+                "path": anchor["path"],
+                "doc_id": anchor["doc_id"],
+                "resolved": resolved,
+                "dry_run": True,
+            },
+            f"would {action} thread {thread_id} (anchored in {anchor['path']})",
+        )
+        return 0
+    ctx.http.set_thread_resolved(anchor["doc_id"], thread_id, resolved)
+    after = ctx.http.get_threads().get(thread_id)
+    verified = bool(after.get("resolved")) if isinstance(after, dict) else None
+    data = {
+        "thread_id": thread_id,
+        "path": anchor["path"],
+        "doc_id": anchor["doc_id"],
+        "anchored": anchor["anchored"],
+        "resolved": resolved,
+        "changed": True,
+        "verified": verified == resolved,
+    }
+    past = "resolved" if resolved else "reopened"
+    ctx.emit(data, f"{past} thread {thread_id} (doc {anchor['path']})")
+    return 0
+
+
+def cmd_comment_resolve(ctx: Context) -> int:
+    return _thread_state_command(ctx, resolved=True)
+
+
+def cmd_comment_reopen(ctx: Context) -> int:
+    return _thread_state_command(ctx, resolved=False)
+
+
+def cmd_comment_delete(ctx: Context) -> int:
+    thread_id = str(ctx.args.thread_id).strip()
+    if not ctx.args.yes and not ctx.args.dry_run:
+        raise SyncError("refusing to delete a comment thread without --yes")
+    ctx.http.get_project_page()
+    threads = ctx.http.get_threads()
+    if thread_id not in threads:
+        raise NotFoundError(f"comment thread {thread_id} not found in this project")
+    path = normalise_path(ctx.args.path) if getattr(ctx.args, "path", None) else None
+    anchor = _locate_thread_anchor(ctx, thread_id, path=path)
+    if anchor is None:
+        if path:
+            raise NotFoundError(f"thread {thread_id} is not anchored in {path}")
+        raise NotFoundError(f"thread {thread_id} has no document to act on")
+    if ctx.args.dry_run:
+        ctx.emit(
+            {
+                "thread_id": thread_id,
+                "path": anchor["path"],
+                "doc_id": anchor["doc_id"],
+                "dry_run": True,
+            },
+            f"would delete thread {thread_id} (anchored in {anchor['path']})",
+        )
+        return 0
+    ctx.http.delete_thread(anchor["doc_id"], thread_id)
+    gone = thread_id not in ctx.http.get_threads()
+    ctx.emit(
+        {
+            "thread_id": thread_id,
+            "path": anchor["path"],
+            "doc_id": anchor["doc_id"],
+            "anchored": anchor["anchored"],
+            "deleted": True,
+            "verified": gone,
+        },
+        f"deleted comment thread {thread_id} (doc {anchor['path']})",
+    )
     return 0
 
 
@@ -1528,6 +1880,34 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("path", nargs="?", help="optional document path filter")
     p.add_argument("--all", action="store_true", help="include resolved comment threads")
     p.add_argument("--no-anchors", action="store_true", help="skip realtime doc anchor lookup")
+
+    p = add("comment-add", "add a review comment anchored to a line or quoted text", cmd_comment_add)
+    p.add_argument("path")
+    p.add_argument("line", type=int, help="1-based line number")
+    p.add_argument("text", nargs="?")
+    text_input_options(p)
+    p.add_argument("--quote", help="anchor only this exact substring on the line")
+    p.add_argument("--occurrence", type=int, help="1-based occurrence of --quote to anchor")
+    p.add_argument("--expect-version", type=int)
+    p.add_argument("--expect-sha")
+
+    p = add("comment-reply", "reply to an existing review comment thread", cmd_comment_reply)
+    p.add_argument("thread_id")
+    p.add_argument("text", nargs="?")
+    text_input_options(p)
+
+    p = add("comment-resolve", "resolve a review comment thread", cmd_comment_resolve)
+    p.add_argument("thread_id")
+    p.add_argument("--path", help="document anchoring the thread (skips the lookup)")
+
+    p = add("comment-reopen", "reopen a resolved review comment thread", cmd_comment_reopen)
+    p.add_argument("thread_id")
+    p.add_argument("--path", help="document anchoring the thread (skips the lookup)")
+
+    p = add("comment-delete", "delete a review comment thread and its messages", cmd_comment_delete)
+    p.add_argument("thread_id")
+    p.add_argument("--yes", action="store_true", help="confirm deletion")
+    p.add_argument("--path", help="document anchoring the thread (skips the lookup)")
 
     p = add("mv", "rename a remote file in the same folder", cmd_mv)
     p.add_argument("old")

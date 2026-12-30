@@ -81,6 +81,9 @@ pip install -e /path/to/onlinelatex-sync
   `delete-line(s)`，行号 1-based、闭区间。
 - **文本替换**：字面量或正则，单次/全部。
 - **整文件写入**：从本地文件或 stdin 覆盖远端文档（内部用字符级 diff 生成 ShareJS op）。
+- **批注（review comments）**：`comments` 列出评论线程与锚点；`comment-add` / `comment-reply` /
+  `comment-resolve` / `comment-reopen` / `comment-delete` 可写入站点原生批注（锚定某行或行内引文，
+  不改正文，通过 OT 评论 op + 评论线程 HTTP 接口提交）。
 - **本地镜像**：`pull` 下载全部文本和二进制文件；`push` 上传本地改动；`sync` 双向安全同步。
 - **历史版本**：`history` 列出版本；`show-version` 查看任意历史版本的完整文件（含已删除的
   文本文件）；`history-diff` 比较两个版本；`history-tree` 列出文件增删/重命名；
@@ -242,6 +245,23 @@ Get-Content local_main.tex -Raw | python olsync.py write main.tex --stdin
 --json                     # 机器可读输出
 ```
 
+### 批注（review comments）
+
+```powershell
+python olsync.py comments                                  # 列出未解决批注
+python olsync.py comments --all                           # 含已解决
+python olsync.py comment-add main.tex 12 "请核对该公式"     # 新建批注，锚定第 12 行
+python olsync.py comment-add main.tex 12 "请核对" --quote "\begin{equation}"
+python olsync.py comment-reply <thread_id> "已修改"         # 回复
+python olsync.py comment-resolve <thread_id>              # 解决
+python olsync.py comment-reopen <thread_id>               # 重新打开
+python olsync.py comment-delete <thread_id> --yes         # 删除线程
+```
+
+批注写入属于写远端操作，同样需要 `--dry-run` 预览和用户明确授权。`comment-add` 默认锚定整行文字，
+`--quote` 只锚定该行内精确子串（重复时加 `--occurrence N`）；`comment-resolve/reopen/delete`
+会自动定位线程所在文档，也可用 `--path main.tex` 直接指定。详见 [SKILL.md](SKILL.md)。
+
 ### 同步
 
 ```powershell
@@ -356,7 +376,8 @@ OnlineLaTeX 的前端使用 **Socket.IO 0.9 + ShareJS** 实时协议：
 读命令（`status` / `ls` / `read` / `line` / `diff` / `history` / `comments` / `compile`）与
 `pull` 可直接执行；所有写远端命令（`replace-*` / `insert-*` / `delete-*` / `replace` /
 `append` / `write` / `push` / `sync` / `create` / `mkdir` / `mv` / `rm` / `upload` /
-`restore-version`）必须在用户于**本轮对话中明确授权**后才可执行，且只操作点名的文件。
+`restore-version` / `comment-add` / `comment-reply` / `comment-resolve` / `comment-reopen` /
+`comment-delete`）必须在用户于**本轮对话中明确授权**后才可执行，且只操作点名的文件。
 完整流程：本地改完并验收 → `diff` / `--dry-run` 展示 → 等用户明确说「推」→ 只推点名文件
 → `compile` 验证并列出「改了哪些 / 没动哪些」。
 
@@ -384,7 +405,8 @@ onlinelatex-sync/
 │  ├─ store.py               # 本地镜像、state、pull/push/sync
 │  └─ errors.py
 ├─ tests/
-│  └─ test_ops.py            # 离线单元测试
+│  ├─ test_ops.py            # 离线单元测试（行操作/批注锚点）
+│  └─ test_history.py        # 历史版本重建测试
 ├─ projects/                 # 本地镜像（运行时生成）
 ├─ .state/                   # 同步状态（运行时生成）
 └─ .locks/                   # 编辑锁（运行时生成）

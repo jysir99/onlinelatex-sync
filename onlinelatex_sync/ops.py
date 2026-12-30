@@ -141,6 +141,66 @@ def append_text(text: str, new_text: str) -> str:
     return text + "\n" + new_text
 
 
+@dataclass(frozen=True)
+class CommentAnchor:
+    """Where a review comment attaches: a line plus the exact quoted text."""
+
+    line: int
+    offset: int
+    quote: str
+
+
+def resolve_comment_anchor(
+    text: str,
+    line: int,
+    *,
+    quote: str | None = None,
+    occurrence: int | None = None,
+) -> CommentAnchor:
+    """Resolve a 1-based line (and optional substring) to a comment anchor.
+
+    Without ``quote`` the whole line (excluding the newline) is anchored; with
+    ``quote`` the first (or ``occurrence``-th, 1-based) literal occurrence on
+    that line is anchored.  Offsets are codepoint offsets into ``text``.
+    """
+    lines = split_lines(text)
+    _check_range(line, line, len(lines))
+    line_text = lines[line - 1]
+    line_start = sum(len(item) + 1 for item in lines[: line - 1])
+    if quote is None:
+        if not line_text:
+            raise RangeError(
+                f"line {line} is empty; pass --quote to anchor text on a non-empty line"
+            )
+        return CommentAnchor(line=line, offset=line_start, quote=line_text)
+    if quote == "":
+        raise RangeError("--quote must not be empty")
+    if occurrence is not None and occurrence < 1:
+        raise RangeError("occurrence must be 1 or greater")
+    positions: list[int] = []
+    start = line_text.find(quote)
+    while start != -1:
+        positions.append(start)
+        start = line_text.find(quote, start + 1)
+    if not positions:
+        raise RangeError(f"quote not found on line {line}: {quote!r}")
+    if occurrence is None:
+        if len(positions) > 1:
+            raise RangeError(
+                f"quote occurs {len(positions)} times on line {line}; "
+                "pass --occurrence to choose one"
+            )
+        chosen = positions[0]
+    else:
+        if occurrence > len(positions):
+            raise RangeError(
+                f"occurrence {occurrence} requested, but the quote occurs "
+                f"{len(positions)} time(s) on line {line}"
+            )
+        chosen = positions[occurrence - 1]
+    return CommentAnchor(line=line, offset=line_start + chosen, quote=quote)
+
+
 def replace_text(
     text: str,
     old: str,

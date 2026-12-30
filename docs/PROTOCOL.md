@@ -417,3 +417,25 @@ close ws
 6. **version 滞后**：以内容哈希判断冲突。
 7. **上传缺 `name` 字段**：422 `invalid_filename`。
 8. **二进制同名**：先删后传。
+
+## 12. 批注 / 评论线程（review comments）
+
+批注采用 Overleaf 的两段式模型：消息存 REST 线程，锚点存文档 ranges（正文不变）。
+
+1. 客户端生成 24-hex 线程 id（Mongo ObjectId 风格）。
+2. 写线程消息（第一条消息同时创建线程）：
+   `POST /project/<id>/thread/<threadId>/messages`，JSON `{"content": "..."}`，Cookie + CSRF。
+3. 提交文本中性的 ShareJS 评论 op（占一个 OT 版本号，但不改正文）：
+   `applyOtUpdate(docId, {doc: docId, op: [{p, c, t}], v: version})`
+   - `p` 是真实文本（BMP 码点）偏移，`c` 是被锚定的原文，`t` 是线程 id。
+   - 之后 `joinDoc` 的 `ranges.comments` 中会出现 `{op:{p,c,t}}`。
+   - ranges 里的 `c` 是实时协议的 byte-view（latin-1 → utf-8 解码），REST 的 `message.content` 是真实 Unicode。
+4. 读取：`GET /project/<id>/threads` 返回以线程 id 为 key 的字典：
+   `{"<threadId>": {"resolved": false, "messages": [{"id","content","user":{...},"timestamp"}]}}`。
+5. 解决 / 重开（doc 级路由；旧部署可能只有 project 级路由，工具会回退）：
+   `POST /project/<id>/doc/<docId>/thread/<threadId>/resolve`
+   `POST /project/<id>/doc/<docId>/thread/<threadId>/reopen`
+   空 JSON body，Cookie + CSRF，204。
+6. 删除线程：`DELETE /project/<id>/doc/<docId>/thread/<threadId>`（旧部署回退 `DELETE /project/<id>/thread/<threadId>`）。
+
+> 以上流程来自 Overleaf 官方部署的社区已验证实现（claudeleaf / overleaf-mcp），并已在 OnlineLaTeX 测试项目上实测通过：`comment-add` 后 `joinDoc` 的 `ranges.comments` 立即出现锚点，`comment-reply` / `comment-resolve` / `comment-reopen` / `comment-delete` 均生效并在 `GET /threads` 验证。注意实测中评论 op 提交后文档版本号在刷新窗口内仍显示为提交前的值（工具以 `version_token_stale: true` 报告），锚点本身不受影响；冲突判断仍以内容 SHA 与 ranges 为准。

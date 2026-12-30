@@ -25,7 +25,7 @@ python olsync.py status
 |---|---|---|
 | 只读 | `status`、`ls`、`read`、`line`、`diff`、`history`、`show-version`、`history-diff`、`history-tree`、`comments`、`compile` | 不需要，可直接执行 |
 | 拉取本地 | `pull` | 不需要（不得覆盖本地未同步修改，不要随手 `--force`） |
-| 写远端 / 改远端文件树 | `replace-line`、`replace-lines`、`insert-line`、`delete-line`、`delete-lines`、`replace`、`append`、`write`、`push`、`sync`、`create`、`mkdir`、`mv`、`rm`、`upload`、`restore-version` | **必须先获得本轮对话里的明确授权** |
+| 写远端 / 改远端文件树 / 写批注 | `replace-line`、`replace-lines`、`insert-line`、`delete-line`、`delete-lines`、`replace`、`append`、`write`、`push`、`sync`、`create`、`mkdir`、`mv`、`rm`、`upload`、`restore-version`、`comment-add`、`comment-reply`、`comment-resolve`、`comment-reopen`、`comment-delete` | **必须先获得本轮对话里的明确授权** |
 | 预览 | 任意写命令加 `--dry-run` | 不需要，但只能展示，不得当作已批准 |
 
 - **默认禁止**：没有明确授权时，不得执行 `push` / `sync` / `create` / `mv` / `rm` / `upload`，更不得把「顺手同步一下」「收尾 sync」当成默认步骤。
@@ -35,11 +35,51 @@ python olsync.py status
 
 ### 推送到线上的标准顺序（逐项执行，不得跳步）
 
-1. 本地改完，并跑过项目自己的构建/验收命令（具体命令见项目自身规则，例如 `bash build_paper.sh`，要求 0 error / 0 undefined）。
-2. 先 `diff` 或对写命令加 `--dry-run`，把将要发生的变更展示给用户。
-3. **停下来等用户明确说「推」**。不要替用户做决定，不要用「既然验证通过就默认推了」推进。
-4. 只对用户点名的文件执行；局部修改按行号从大到小、逐项带 `--expect-version <v>`，内容匹配优先用 `replace --old ... --new ...`。
-5. 推送后 `compile` 验证，并在回复里列清「改了哪些 / 没动哪些」；失败就如实报告，不要静默重试或改用 `--force`。
+1. **修改前先查最新版**：执行 `status --json`、`history --limit 5 --json` 与 `diff`，确认本地底稿未落后于线上版本；若线上有新版本，先停下来汇报并按下方「同步强制留痕」规则拉取后再改。
+2. 本地改完，跑过项目自己的构建/验收命令（例如 `bash build_paper.sh`，要求 0 error / 0 undefined），并确保待推改动已在本地完成 `git commit`（无 `.git` 时先在 `<项目根>/archive/` 建立推送前快照）。
+3. 先 `diff` 或对写命令加 `--dry-run`，把将要发生的变更展示给用户。
+4. **停下来等用户明确说「推」**。不要替用户做决定，不要用「既然验证通过就默认推了」推进。
+5. 只对用户点名的文件执行；局部修改按行号从大到小、逐项带 `--expect-version <v>`，内容匹配优先用 `replace --old ... --new ...`。
+6. 推送后 `compile` 验证，并在回复里列清「改了哪些 / 没动哪些」、推送前后的线上版本号与对应本地 commit hash（无 Git 时说明已建 `archive/` 快照并推荐用户 `git init`）；失败就如实报告，不要静默重试或改用 `--force`。
+
+## 修改前版本检查与 Git / Archive 留痕硬规
+
+### 1. 修改前必查是否最新版（Pre-Edit Freshness Gate）
+在开展任何本地改稿（计划推线上）或线上写入前，必须先跑只读检查：`status --json`（在线协作者与权限）+ `history --limit 5 --json`（最新 `latest_version`、修订人、改动文件）+ `diff`。
+- 若线上 `latest_version` 高于本地基线：**必须先停止修改**，向用户汇报最新版本号、修订人与改动摘要，先拉取并按下方规则同步到本地后，再基于最新版开展修改；严禁在过期底稿上继续改。
+
+### 2. 同步（远端 → 本地工作区）强制 Git 留痕 + 修订人归属
+- 同步覆盖本地工作区前，先运行 `git status` 确保本地未提交改动不会被冲掉。
+- 若项目存在 `.git`，同步进本地工作区后**必须立即 `git commit`**，且 **commit 的 `author` 必须以在线修订记录的实际修订人为准**（严禁修改全局或本地 `git config user.name/email`，仅使用单次 `--author` 参数）：
+  - **单一修订人**：`git commit --author="<First Last> <<email>>" --date="<ISO-8601>" -m "同步线上 v<toV>：<改动摘要>"`
+  - **多人修订区间**：优先按修订人/版本节点分批同步提交；若合并为一次提交，以区间内**最新一条更新的修订人**作 `--author`，在 commit 正文逐行追加 `Co-authored-by: <Name> <<email>>`，并注明 `v<fromV>..v<toV>`。
+- **快速提取最近版本与修订人（只读查询）**：
+  ```powershell
+  @'
+  import subprocess, json
+  from datetime import datetime, timezone, timedelta
+  tz = timezone(timedelta(hours=8))
+  p = subprocess.run(
+      ["python", r"<onlinelatex-sync目录>\olsync.py", "--config", "<项目config.json>", "history", "--limit", "10", "--json"],
+      capture_output=True, text=True, encoding="utf-8", check=True,
+  )
+  data = json.loads(p.stdout)["data"]
+  print("latest_version:", data["latest_version"])
+  for u in data["updates"]:
+      ts = datetime.fromtimestamp((u["meta"].get("end_ts") or 0) / 1000, tz).isoformat(timespec="seconds")
+      users = ", ".join(f"{x.get('first_name','')} {x.get('last_name','')}".strip() + f" <{x.get('email','')}>" for x in (u["meta"].get("users") or []))
+      print(f"v{u['fromV']}->v{u['toV']} | {ts} | {users} | {u.get('pathnames') or u.get('summary')}")
+  '@ | python -
+  ```
+
+### 3. 上传/推送（本地 → 远端）强制 Git 留痕
+- 推送前必须确认待推改动已在本地形成清晰的 `git commit`（使用本地当前 Git 用户，不冒充线上他人）。
+- 推送并完成线上 `compile` 后，在回复中同时记录**推送前后线上版本号**与**本地 commit hash**。
+
+### 4. 无本地 Git 时的降级方案（`archive/` 快照 + 推荐 Git）
+若目标项目根目录不存在 `.git`：
+1. 同步覆盖本地前或推送线上前，**必须先在 `<项目根>/archive/` 下建立带时间戳与线上版本号的快照**（如 `archive/YYYY-MM-DD_HHMM_pre-sync_v<N>/` 或 `archive/YYYY-MM-DD_HHMM_pre-push_v<N>/`），仅复制受影响的 `.tex` / `.bib` / `tables/` / 改动图件（不复制编译产物与 `.onlinelatex` 凭据）。
+2. 每次操作结束后**必须明确推荐用户为该项目初始化 Git**（提示执行 `git init` 并配置 `.gitignore` 忽略编译垃圾、`.onlinelatex/` 与 `archive/`），说明只有 Git 才能精确保留每次线上修订人与本地改动历史。
 
 ### 其他不可协商项
 
@@ -104,6 +144,26 @@ python olsync.py status
 
 修改成功后，工具会同时更新 `projects/<项目名>/` 里的本地镜像和 `.state/` 版本记录；
 加 `--no-mirror` 可只改远端、不碰本地。
+
+## 批注（review comments）
+
+批注是 OnlineLaTeX/Overleaf 的 review 评论线程：锚定到某行或某段文字，**不改正文**。
+
+| 目的 | 命令 |
+|---|---|
+| 查看批注 | `python olsync.py comments`（`--all` 含已解决；`--json` 结构化输出） |
+| 新建批注 | `python olsync.py comment-add main.tex 12 "请核对这个公式"` |
+| 锚定行内片段 | `python olsync.py comment-add main.tex 12 "请核对" --quote "\begin{equation}"` |
+| 回复批注 | `python olsync.py comment-reply <thread_id> "已修改"` |
+| 解决批注 | `python olsync.py comment-resolve <thread_id>` |
+| 重新打开 | `python olsync.py comment-reopen <thread_id>` |
+| 删除线程 | `python olsync.py comment-delete <thread_id> --yes` |
+
+- `comment-add` 默认锚定整行文字；`--quote` 只锚定该行内精确子串（同线多次出现时用 `--occurrence N`）。
+- 线程 id 从 `comments` 输出里取；`comment-resolve/reopen/delete` 默认自动定位线程所在的文档，也可加 `--path main.tex` 省去扫描。
+- 内部是两段式写入：先 `POST /project/<id>/thread/<threadId>/messages` 发评论消息，再提交一个文本中性的 ShareJS 评论 op `{p,c,t}` 给文档（文档 OT 版本 +1，正文不变）。
+- 以上均为**写线上命令**，同样受「授权红线」约束：没有用户本轮明确授权不得执行。`--dry-run` 只预览计划；`comment-delete` 必须带 `--yes`。
+- 多行批注文本用 `--stdin` 或 `--text-file`，避免转义问题。
 
 ## 查看历史版本
 
@@ -223,13 +283,16 @@ python olsync.py restore-version main.tex 12 --yes --show-diff
 建议 agent 流程：
 
 ```text
-status --json  ->  确认登录/权限/在线人数
-pull           ->  同步本地（只拉取，不改远端）
-read --json    ->  拿到 version、sha256、目标行
-diff / --dry-run -> 向用户展示将要做的改动
+status --json            ->  确认登录/权限/在线人数
+history --limit 5 --json ->  确认线上 latest_version 与修订人（落后则先停并同步）
+git status               ->  确认本地仓库与未提交改动（无 .git 则先建 archive/ 快照并提醒 git init）
+pull                     ->  同步本地镜像（只拉取，不改远端）
+【同步进工作区后立即 git commit --author="<线上修订人> <<email>>" --date="<ISO>"】
+read --json              ->  拿到 version、sha256、目标行
+diff / --dry-run         ->  向用户展示将要做的改动
 【停下，等用户明确说「推」】  <-- 没有这句，以下不得执行
-replace-lines ... --expect-version <v> --json
-diff / compile  ->  验证并汇报「改了哪些 / 没动哪些」
+确认待推本地改动已 git commit -> 精准 replace/delete-line+insert-line --expect-version <v> --json
+compile / 汇报           ->  记录前后线上版本号、本地 commit hash 与「改了哪些 / 没动哪些」
 ```
 
 只做本地分析/改本地文件时，到 `diff / --dry-run` 就结束，向用户汇报「本地已改、未推线上」。

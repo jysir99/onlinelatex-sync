@@ -13,6 +13,7 @@ from onlinelatex_sync.ops import (
     insert_lines,
     line_count,
     replace_lines,
+    resolve_comment_anchor,
     replace_op,
     replace_text,
     split_lines,
@@ -73,6 +74,44 @@ class LineTests(unittest.TestCase):
             replace_lines("a\n", 0, 1, "x")
         with self.assertRaises(RangeError):
             insert_lines("a\n", 4, "x")
+
+
+class CommentAnchorTests(unittest.TestCase):
+    def test_whole_line(self) -> None:
+        anchor = resolve_comment_anchor("alpha\nbeta\ngamma\n", 2)
+        self.assertEqual((anchor.line, anchor.offset, anchor.quote), (2, 6, "beta"))
+
+    def test_quote_inside_line(self) -> None:
+        anchor = resolve_comment_anchor("hello world", 1, quote="world")
+        self.assertEqual(anchor.offset, 6)
+        self.assertEqual(anchor.quote, "world")
+
+    def test_quote_after_unicode_prefix(self) -> None:
+        text = "第一行\n第二行 abc\n"
+        anchor = resolve_comment_anchor(text, 2, quote="abc")
+        self.assertEqual(anchor.offset, text.index("abc"))
+
+    def test_occurrence_selects_match(self) -> None:
+        anchor = resolve_comment_anchor("x x x", 1, quote="x", occurrence=2)
+        self.assertEqual(anchor.offset, 2)
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("x x x", 1, quote="x")
+
+    def test_missing_quote_and_empty_line(self) -> None:
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc", 1, quote="zzz")
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc\n\n", 2)
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc", 1, quote="")
+
+    def test_bad_line_and_occurrence(self) -> None:
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc\n", 3)
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc", 1, quote="a", occurrence=0)
+        with self.assertRaises(RangeError):
+            resolve_comment_anchor("abc", 1, quote="a", occurrence=2)
 
 
 class OpTests(unittest.TestCase):
