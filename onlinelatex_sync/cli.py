@@ -1367,14 +1367,6 @@ def cmd_comments(ctx: Context) -> int:
     return 0
 
 
-def _discard_thread(ctx: Context, doc_id: str, thread_id: str) -> None:
-    """Best-effort removal of a thread whose anchor could not be written."""
-    try:
-        ctx.http.delete_thread(doc_id, thread_id)
-    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the real error
-        ctx.warn(f"could not remove unanchored thread {thread_id}: {exc}")
-
-
 def cmd_comment_add(ctx: Context) -> int:
     path = normalise_path(ctx.args.path)
     content = resolve_text(ctx.args, ctx.args.text, name="comment")
@@ -1461,10 +1453,6 @@ def cmd_comment_add(ctx: Context) -> int:
                     last_conflict = exc
                     if attempt == 0:
                         continue
-                    _discard_thread(ctx, entity.id, thread_id)
-                    raise
-                except Exception:
-                    _discard_thread(ctx, entity.id, thread_id)
                     raise
                 refreshed = rt.refresh_after_write(entity.id, snapshot.version)
                 record_after_edit(
@@ -1601,47 +1589,6 @@ def cmd_comment_resolve(ctx: Context) -> int:
 
 def cmd_comment_reopen(ctx: Context) -> int:
     return _thread_state_command(ctx, resolved=False)
-
-
-def cmd_comment_delete(ctx: Context) -> int:
-    thread_id = str(ctx.args.thread_id).strip()
-    if not ctx.args.yes and not ctx.args.dry_run:
-        raise SyncError("refusing to delete a comment thread without --yes")
-    ctx.http.get_project_page()
-    threads = ctx.http.get_threads()
-    if thread_id not in threads:
-        raise NotFoundError(f"comment thread {thread_id} not found in this project")
-    path = normalise_path(ctx.args.path) if getattr(ctx.args, "path", None) else None
-    anchor = _locate_thread_anchor(ctx, thread_id, path=path)
-    if anchor is None:
-        if path:
-            raise NotFoundError(f"thread {thread_id} is not anchored in {path}")
-        raise NotFoundError(f"thread {thread_id} has no document to act on")
-    if ctx.args.dry_run:
-        ctx.emit(
-            {
-                "thread_id": thread_id,
-                "path": anchor["path"],
-                "doc_id": anchor["doc_id"],
-                "dry_run": True,
-            },
-            f"would delete thread {thread_id} (anchored in {anchor['path']})",
-        )
-        return 0
-    ctx.http.delete_thread(anchor["doc_id"], thread_id)
-    gone = thread_id not in ctx.http.get_threads()
-    ctx.emit(
-        {
-            "thread_id": thread_id,
-            "path": anchor["path"],
-            "doc_id": anchor["doc_id"],
-            "anchored": anchor["anchored"],
-            "deleted": True,
-            "verified": gone,
-        },
-        f"deleted comment thread {thread_id} (doc {anchor['path']})",
-    )
-    return 0
 
 
 def cmd_prune(ctx: Context) -> int:
@@ -1902,11 +1849,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("comment-reopen", "reopen a resolved review comment thread", cmd_comment_reopen)
     p.add_argument("thread_id")
-    p.add_argument("--path", help="document anchoring the thread (skips the lookup)")
-
-    p = add("comment-delete", "delete a review comment thread and its messages", cmd_comment_delete)
-    p.add_argument("thread_id")
-    p.add_argument("--yes", action="store_true", help="confirm deletion")
     p.add_argument("--path", help="document anchoring the thread (skips the lookup)")
 
     p = add("mv", "rename a remote file in the same folder", cmd_mv)

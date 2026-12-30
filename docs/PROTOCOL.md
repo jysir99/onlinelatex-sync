@@ -436,6 +436,6 @@ close ws
    `POST /project/<id>/doc/<docId>/thread/<threadId>/resolve`
    `POST /project/<id>/doc/<docId>/thread/<threadId>/reopen`
    空 JSON body，Cookie + CSRF，204。
-6. 删除线程：`DELETE /project/<id>/doc/<docId>/thread/<threadId>`（旧部署回退 `DELETE /project/<id>/thread/<threadId>`）。
+6. 删除线程在协议层是 `DELETE /project/<id>/doc/<docId>/thread/<threadId>`（会同时删消息、锚点，且不可恢复）；**本工具不提供该命令**，只支持 resolve/reopen。
 
-> 以上流程来自 Overleaf 官方部署的社区已验证实现（claudeleaf / overleaf-mcp），并已在 OnlineLaTeX 测试项目上实测通过：`comment-add` 后 `joinDoc` 的 `ranges.comments` 立即出现锚点，`comment-reply` / `comment-resolve` / `comment-reopen` / `comment-delete` 均生效并在 `GET /threads` 验证。注意实测中评论 op 提交后文档版本号在刷新窗口内仍显示为提交前的值（工具以 `version_token_stale: true` 报告），锚点本身不受影响；冲突判断仍以内容 SHA 与 ranges 为准。
+> 以上流程来自 Overleaf 官方部署的社区已验证实现（claudeleaf / overleaf-mcp），并已在 OnlineLaTeX 测试项目上实测通过：`comment-add` 后 `joinDoc` 的 `ranges.comments` 立即出现锚点，`comment-reply` / `comment-resolve` / `comment-reopen` 均生效并在 `GET /threads` 验证。注意实测中评论 op 提交后文档版本号在刷新窗口内仍显示为提交前的值（工具以 `version_token_stale: true` 报告），锚点本身不受影响；冲突判断仍以内容 SHA 与 ranges 为准。

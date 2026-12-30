@@ -25,7 +25,7 @@ python olsync.py status
 |---|---|---|
 | 只读 | `status`、`ls`、`read`、`line`、`diff`、`history`、`show-version`、`history-diff`、`history-tree`、`comments`、`compile` | 不需要，可直接执行 |
 | 拉取本地 | `pull` | 不需要（不得覆盖本地未同步修改，不要随手 `--force`） |
-| 写远端 / 改远端文件树 / 写批注 | `replace-line`、`replace-lines`、`insert-line`、`delete-line`、`delete-lines`、`replace`、`append`、`write`、`push`、`sync`、`create`、`mkdir`、`mv`、`rm`、`upload`、`restore-version`、`comment-add`、`comment-reply`、`comment-resolve`、`comment-reopen`、`comment-delete` | **必须先获得本轮对话里的明确授权** |
+| 写远端 / 改远端文件树 / 写批注 | `replace-line`、`replace-lines`、`insert-line`、`delete-line`、`delete-lines`、`replace`、`append`、`write`、`push`、`sync`、`create`、`mkdir`、`mv`、`rm`、`upload`、`restore-version`、`comment-add`、`comment-reply`、`comment-resolve`、`comment-reopen` | **必须先获得本轮对话里的明确授权** |
 | 预览 | 任意写命令加 `--dry-run` | 不需要，但只能展示，不得当作已批准 |
 
 - **默认禁止**：没有明确授权时，不得执行 `push` / `sync` / `create` / `mv` / `rm` / `upload`，更不得把「顺手同步一下」「收尾 sync」当成默认步骤。
@@ -157,12 +157,12 @@ python olsync.py status
 | 回复批注 | `python olsync.py comment-reply <thread_id> "已修改"` |
 | 解决批注 | `python olsync.py comment-resolve <thread_id>` |
 | 重新打开 | `python olsync.py comment-reopen <thread_id>` |
-| 删除线程 | `python olsync.py comment-delete <thread_id> --yes` |
 
 - `comment-add` 默认锚定整行文字；`--quote` 只锚定该行内精确子串（同线多次出现时用 `--occurrence N`）。
-- 线程 id 从 `comments` 输出里取；`comment-resolve/reopen/delete` 默认自动定位线程所在的文档，也可加 `--path main.tex` 省去扫描。
+- 线程 id 从 `comments` 输出里取；`comment-resolve/reopen` 默认自动定位线程所在的文档，也可加 `--path main.tex` 省去扫描。
 - 内部是两段式写入：先 `POST /project/<id>/thread/<threadId>/messages` 发评论消息，再提交一个文本中性的 ShareJS 评论 op `{p,c,t}` 给文档（文档 OT 版本 +1，正文不变）。
-- 以上均为**写线上命令**，同样受「授权红线」约束：没有用户本轮明确授权不得执行。`--dry-run` 只预览计划；`comment-delete` 必须带 `--yes`。
+- 以上均为**写线上命令**，同样受「授权红线」约束：没有用户本轮明确授权不得执行。`--dry-run` 只预览计划。
+- **不提供删除线程命令**：站点删除不可恢复，日常处理请用 `comment-resolve`（可 `comment-reopen` 恢复）。
 - 多行批注文本用 `--stdin` 或 `--text-file`，避免转义问题。
 
 ## 查看历史版本

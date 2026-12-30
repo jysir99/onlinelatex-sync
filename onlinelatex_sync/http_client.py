@@ -480,21 +480,6 @@ class HttpApi:
             )
         self._check(response, f"{action} thread {thread_id}")
 
-    def delete_thread(self, doc_id: str, thread_id: str) -> None:
-        """Delete a comment thread and all its messages."""
-        response = self.request(
-            "DELETE",
-            f"/project/{self.config.project_id}/doc/{doc_id}/thread/{thread_id}",
-            csrf=True,
-        )
-        if response.status_code == 404:
-            response = self.request(
-                "DELETE",
-                f"/project/{self.config.project_id}/thread/{thread_id}",
-                csrf=True,
-            )
-        self._check(response, f"delete thread {thread_id}")
-
     # -- helpers ---------------------------------------------------------
     @staticmethod
     def _parse_meta(page: str) -> dict[str, str]:

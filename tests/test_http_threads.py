@@ -62,13 +62,6 @@ class ThreadHttpTests(unittest.TestCase):
         self.assertEqual(api.calls[0]["path"], f"/project/{'p' * 24}/doc/{'d' * 24}/thread/{'t' * 24}/reopen")
         self.assertEqual(api.calls[1]["path"], f"/project/{'p' * 24}/thread/{'t' * 24}/reopen")
 
-    def test_delete_thread_falls_back(self) -> None:
-        api = RecordingApi([FakeResponse(404), FakeResponse(204)])
-        api.delete_thread("d" * 24, "t" * 24)
-        self.assertEqual(api.calls[0]["method"], "DELETE")
-        self.assertEqual(api.calls[0]["path"], f"/project/{'p' * 24}/doc/{'d' * 24}/thread/{'t' * 24}")
-        self.assertEqual(api.calls[1]["path"], f"/project/{'p' * 24}/thread/{'t' * 24}")
-
 
 if __name__ == "__main__":
     unittest.main()
